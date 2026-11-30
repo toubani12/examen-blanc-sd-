@@ -1,0 +1,6 @@
+:root { --bg: #f5f7fb; --card: #ffffff; --text: #14233b; --muted: #6a7a90; --line: #e1e7f0;
+  --navy: #1f2a44; --blue: #2f6fed; --blue-50: #eef3ff; --green: #1a9d6b; --red: #d64545; --amber: #c98a12; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; }
+button { font: inherit; cursor: pointer; }
+input, select { font: inherit; }

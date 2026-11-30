@@ -1,0 +1,245 @@
+<header class="top">
+  <div class="brand">
+    <span class="logo">◆</span>
+    <div>
+      <strong>ECOM CQRS</strong>
+      <small>Axon · Kafka · Spring Cloud</small>
+    </div>
+  </div>
+  <nav>
+    <button [class.on]="tab() === 'dashboard'" (click)="show('dashboard')">Tableau de bord</button>
+    <button [class.on]="tab() === 'clients'" (click)="show('clients')">Clients</button>
+    <button [class.on]="tab() === 'catalogue'" (click)="show('catalogue')">Catalogue</button>
+    <button [class.on]="tab() === 'commandes'" (click)="show('commandes')">Commandes</button>
+    <button [class.on]="tab() === 'analytics'" (click)="show('analytics')">Analytics temps réel</button>
+  </nav>
+  <div class="user">
+    @if (auth.enabled) {
+      <span>{{ auth.username }} @for (r of auth.roles; track r) { @if (r === 'ADMIN' || r === 'USER') { <em class="role">{{ r }}</em> } }</span>
+      <button class="ghost" (click)="auth.logout()">Déconnexion</button>
+    }
+  </div>
+</header>
+
+<main>
+  @if (message(); as m) {
+    <div class="flash" [class.err]="!m.ok" (click)="message.set(null)">{{ m.text }}</div>
+  }
+
+  <!-- ===================================================== DASHBOARD -->
+  @if (tab() === 'dashboard') {
+    <section class="kpis">
+      <div class="kpi"><span>Clients</span><b>{{ customers().length }}</b></div>
+      <div class="kpi"><span>Produits disponibles</span><b>{{ available().length }} / {{ products().length }}</b></div>
+      <div class="kpi"><span>Commandes</span><b>{{ orders().length }}</b></div>
+      <div class="kpi"><span>Chiffre d'affaires</span><b>{{ revenue() | number:'1.2-2' }} MAD</b></div>
+      <div class="kpi live"><span>Fenêtre {{ analytics()?.windowSeconds ?? 5 }} s (Kafka Streams)</span>
+        <b>{{ analytics()?.current?.count ?? 0 }} cmd · {{ analytics()?.current?.total ?? 0 | number:'1.0-0' }} MAD</b></div>
+    </section>
+    <section class="card">
+      <h2>Dernières commandes</h2>
+      <table>
+        <thead><tr><th>Commande</th><th>Client</th><th>Date</th><th>Statut</th><th class="r">Total</th></tr></thead>
+        <tbody>
+          @for (o of orders().slice(0, 8); track o.id) {
+            <tr><td class="mono">{{ o.id }}</td><td>{{ customerName(o.customerId) }}</td><td>{{ o.orderDate | date:'dd/MM HH:mm:ss' }}</td>
+              <td><span class="badge s-{{ o.status }}">{{ STATUS_LABEL[o.status] }}</span></td><td class="r">{{ o.total | number:'1.2-2' }}</td></tr>
+          } @empty { <tr><td colspan="5" class="muted">Aucune commande</td></tr> }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  <!-- ======================================================= CLIENTS -->
+  @if (tab() === 'clients') {
+    <section class="grid">
+      <div class="card">
+        <h2>Clients <small>(partie Query · MySQL customer_db)</small></h2>
+        <table>
+          <thead><tr><th>Id</th><th>Nom</th><th>Adresse</th><th>Email</th><th>Téléphone</th><th></th></tr></thead>
+          <tbody>
+            @for (c of customers(); track c.id) {
+              <tr><td class="mono">{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.address }}</td><td>{{ c.email }}</td><td>{{ c.phone }}</td>
+                <td><button class="link" (click)="showEvents('customers', c.id, 'Client ' + c.name)">Événements</button></td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (auth.isAdmin) {
+        <form class="card form" (ngSubmit)="createCustomer()">
+          <h2>Nouveau client <small>(CreateCustomerCommand)</small></h2>
+          <label>Nom <input name="n" [(ngModel)]="newCustomer.name" required></label>
+          <label>Adresse <input name="a" [(ngModel)]="newCustomer.address"></label>
+          <label>Email <input name="e" type="email" [(ngModel)]="newCustomer.email" required></label>
+          <label>Téléphone <input name="p" [(ngModel)]="newCustomer.phone"></label>
+          <button class="primary">Créer</button>
+        </form>
+      }
+    </section>
+  }
+
+  <!-- ===================================================== CATALOGUE -->
+  @if (tab() === 'catalogue') {
+    <section class="grid">
+      <div class="card">
+        <h2>Produits <small>(Inventory-Service)</small></h2>
+        <table>
+          <thead><tr><th>Id</th><th>Produit</th><th>Catégorie</th><th class="r">Prix</th><th class="r">Stock</th><th>État</th><th></th></tr></thead>
+          <tbody>
+            @for (p of products(); track p.id) {
+              <tr>
+                <td class="mono">{{ p.id }}</td><td>{{ p.name }}</td><td>{{ p.categoryName }}</td>
+                <td class="r">{{ p.price | number:'1.2-2' }}</td><td class="r">{{ p.quantity }}</td>
+                <td><span class="badge p-{{ p.state }}">{{ STATE_LABEL[p.state] }}</span></td>
+                <td class="actions">
+                  @if (auth.isAdmin) {
+                    <input #q class="mini" type="number" min="0" [value]="p.quantity">
+                    <button class="link" (click)="restock(p, q.value)">Stock</button>
+                    <select class="mini" (change)="setState(p, $any($event.target).value)">
+                      <option value="">État…</option>
+                      @for (s of states; track s) { @if (s !== p.state) { <option [value]="s">{{ STATE_LABEL[s] }}</option> } }
+                    </select>
+                  }
+                  <button class="link" (click)="showEvents('products', p.id, 'Produit ' + p.name)">Événements</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <h3>Catégories</h3>
+        <div class="chips">
+          @for (c of categories(); track c.id) { <span class="chip" [title]="c.description">{{ c.name }} · {{ c.productCount }}</span> }
+        </div>
+      </div>
+      @if (auth.isAdmin) {
+        <div class="stack">
+          <form class="card form" (ngSubmit)="createProduct()">
+            <h2>Nouveau produit</h2>
+            <label>Nom <input name="pn" [(ngModel)]="newProduct.name" required></label>
+            <label>Prix (MAD) <input name="pp" type="number" min="1" [(ngModel)]="newProduct.price"></label>
+            <label>Quantité <input name="pq" type="number" min="0" [(ngModel)]="newProduct.quantity"></label>
+            <label>Catégorie
+              <select name="pc" [(ngModel)]="newProduct.categoryId" required>
+                <option value="">—</option>
+                @for (c of categories(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+              </select>
+            </label>
+            <button class="primary">Créer</button>
+          </form>
+          <form class="card form" (ngSubmit)="createCategory()">
+            <h2>Nouvelle catégorie</h2>
+            <label>Nom <input name="cn" [(ngModel)]="newCategory.name" required></label>
+            <label>Description <input name="cd" [(ngModel)]="newCategory.description"></label>
+            <button class="primary">Créer</button>
+          </form>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- ===================================================== COMMANDES -->
+  @if (tab() === 'commandes') {
+    <section class="grid">
+      <div class="card">
+        <h2>Commandes <small>(Order-Service)</small></h2>
+        <table>
+          <thead><tr><th>Commande</th><th>Client</th><th>Lignes</th><th>Livraison</th><th>Statut</th><th class="r">Total MAD</th><th></th></tr></thead>
+          <tbody>
+            @for (o of orders(); track o.id) {
+              <tr>
+                <td class="mono">{{ o.id }}<br><small class="muted">{{ o.orderDate | date:'dd/MM/yyyy HH:mm' }}</small></td>
+                <td>{{ customerName(o.customerId) }}<br><small class="muted">{{ o.deliveryAddress }}</small></td>
+                <td>@for (l of o.lines; track l.id) { <div class="line">{{ l.quantity }} × {{ l.productName }} @if (l.discount) { <em>-{{ l.discount }}%</em> }</div> }</td>
+                <td>{{ o.deliveryDate | date:'dd/MM/yyyy' }}</td>
+                <td><span class="badge s-{{ o.status }}">{{ STATUS_LABEL[o.status] }}</span></td>
+                <td class="r">{{ o.total | number:'1.2-2' }}</td>
+                <td class="actions">
+                  @if (auth.isAdmin) {
+                    @for (s of NEXT_STATUS[o.status]; track s) { <button class="link" (click)="move(o, s)">→ {{ STATUS_LABEL[s] }}</button> }
+                  }
+                  <button class="link" (click)="showEvents('orders', o.id, 'Commande ' + o.id)">Événements</button>
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="7" class="muted">Aucune commande</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <form class="card form" (ngSubmit)="createOrder()">
+        <h2>Passer une commande</h2>
+        <label>Client
+          <select name="oc" [(ngModel)]="newOrder.customerId" required>
+            <option value="">—</option>
+            @for (c of customers(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+          </select>
+        </label>
+        <label>Date de livraison <input name="od" type="date" [(ngModel)]="newOrder.deliveryDate"></label>
+        <label>Adresse de livraison <input name="oa" [(ngModel)]="newOrder.deliveryAddress" placeholder="adresse du client par défaut"></label>
+        @for (l of newOrder.lines; track $index; let i = $index) {
+          <div class="orderline">
+            <select [name]="'lp' + i" [(ngModel)]="l.productId">
+              <option value="">Produit…</option>
+              @for (p of available(); track p.id) { <option [value]="p.id">{{ p.name }} ({{ p.price }} MAD, {{ p.quantity }} en stock)</option> }
+            </select>
+            <input [name]="'lq' + i" type="number" min="1" [(ngModel)]="l.quantity" title="Quantité">
+            <input [name]="'ld' + i" type="number" min="0" max="100" [(ngModel)]="l.discount" title="Remise %">
+            <button type="button" class="link" (click)="removeLine(i)" [disabled]="newOrder.lines.length === 1">✕</button>
+          </div>
+        }
+        <button type="button" class="ghost" (click)="addLine()">+ Ligne</button>
+        <p class="total">Total estimé : <b>{{ draftTotal() | number:'1.2-2' }} MAD</b></p>
+        <button class="primary">Commander</button>
+      </form>
+    </section>
+  }
+
+  <!-- ===================================================== ANALYTICS -->
+  @if (tab() === 'analytics') {
+    <section class="card">
+      <h2>Real time Data Analytics <small>Kafka Streams · fenêtres tumbling de {{ analytics()?.windowSeconds ?? 5 }} s ·
+        <span [class.ok]="liveConnected()">{{ liveConnected() ? 'SSE connecté' : 'SSE déconnecté' }}</span></small></h2>
+      @if (analytics(); as a) {
+        <div class="kpis">
+          <div class="kpi live"><span>Fenêtre courante · nombre</span><b>{{ a.current.count }}</b></div>
+          <div class="kpi live"><span>Fenêtre courante · total</span><b>{{ a.current.total | number:'1.2-2' }} MAD</b></div>
+          <div class="kpi"><span>Dernière fenêtre close</span><b>{{ a.lastClosed.count }} cmd · {{ a.lastClosed.total | number:'1.0-0' }} MAD</b></div>
+          <div class="kpi"><span>Période affichée</span><b>{{ a.history.length * a.windowSeconds }} s</b></div>
+        </div>
+        <div class="charts">
+          <div>
+            <h3>Nombre de commandes par fenêtre</h3>
+            <div class="bars">
+              @for (w of a.history; track w.windowStart) {
+                <div class="bar" [title]="(w.windowStart | date:'HH:mm:ss') + ' : ' + w.count"><i [style.height.px]="barHeight(w.count, maxCount())"></i><span>{{ w.count || '' }}</span></div>
+              }
+            </div>
+          </div>
+          <div>
+            <h3>Total (MAD) par fenêtre</h3>
+            <div class="bars green">
+              @for (w of a.history; track w.windowStart) {
+                <div class="bar" [title]="(w.windowStart | date:'HH:mm:ss') + ' : ' + w.total"><i [style.height.px]="barHeight(w.total, maxTotal())"></i></div>
+              }
+            </div>
+          </div>
+        </div>
+        <p class="muted axis">{{ a.history[0].windowStart | date:'HH:mm:ss' }} → {{ a.current.windowEnd | date:'HH:mm:ss' }}</p>
+      } @else { <p class="muted">En attente du flux…</p> }
+    </section>
+  }
+</main>
+
+@if (events(); as ev) {
+  <div class="overlay" (click)="events.set(null)">
+    <div class="drawer" (click)="$event.stopPropagation()">
+      <h2>Event Store · {{ ev.title }}</h2>
+      <p class="muted">Événements relus depuis Axon Server : l'état de l'agrégat est la somme de ces événements.</p>
+      @for (e of ev.list; track e.sequence) {
+        <div class="event">
+          <div><b>#{{ e.sequence }} {{ e.type }}</b> <small class="muted">{{ e.timestamp | date:'dd/MM/yyyy HH:mm:ss.SSS' }}</small></div>
+          <pre>{{ e.payload | json }}</pre>
+        </div>
+      }
+      <button class="ghost" (click)="events.set(null)">Fermer</button>
+    </div>
+  </div>
+}

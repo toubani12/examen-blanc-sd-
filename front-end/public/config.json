@@ -1,0 +1,6 @@
+{
+  "securityEnabled": true,
+  "keycloakUrl": "http://localhost:8180",
+  "realm": "ecom-realm",
+  "clientId": "ecom-front"
+}

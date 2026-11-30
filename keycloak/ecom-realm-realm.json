@@ -1,0 +1,79 @@
+{
+  "realm": "ecom-realm",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "USER",
+        "description": "Client : consulte et passe des commandes"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Gestionnaire : clients, catalogue, statuts"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "ecom-front",
+      "name": "Front Angular ecom",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "user1",
+      "enabled": true,
+      "email": "user1@ecom.ma",
+      "emailVerified": true,
+      "firstName": "Salma",
+      "lastName": "Bennani",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "1234",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "USER",
+        "default-roles-ecom-realm"
+      ]
+    },
+    {
+      "username": "admin1",
+      "enabled": true,
+      "email": "admin1@ecom.ma",
+      "emailVerified": true,
+      "firstName": "Badr Eddine",
+      "lastName": "Toubani",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "1234",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN",
+        "USER",
+        "default-roles-ecom-realm"
+      ]
+    }
+  ]
+}
