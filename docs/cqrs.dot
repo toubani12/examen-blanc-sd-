@@ -1,0 +1,29 @@
+digraph cqrs {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=12, nodesep=0.25, ranksep=0.55, pad=0.3];
+  node  [shape=plain, fontname="Helvetica", fontsize=9.5];
+  edge  [fontname="Helvetica", fontsize=8.5, color="#4a5a75"];
+  define=1;
+  subgraph cluster_cmd { label="Commandes (common-api)"; style=rounded; color="#2f6fed";
+    C [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#2f6fed"><tr><td bgcolor="#2f6fed"><font color="white"><b>«record» Commands</b></font></td></tr>
+    <tr><td align="left" balign="left">CreateCustomerCommand · UpdateCustomerCommand<br/>CreateCategoryCommand · CreateProductCommand<br/>UpdateProductStockCommand · ChangeProductStateCommand<br/>DecreaseProductStockCommand<br/>CreateOrderCommand · ChangeOrderStatusCommand</td></tr></table>>]; }
+  subgraph cluster_agg { label="Partie Command (agrégats @Aggregate event-sourcés)"; style=rounded; color="#1f2a44";
+    A [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#1f2a44"><tr><td bgcolor="#1f2a44"><font color="white"><b>Aggregates</b></font></td></tr>
+    <tr><td align="left" balign="left">CustomerAggregate<br/>CategoryAggregate<br/>ProductAggregate<br/>OrderAggregate</td></tr>
+    <tr><td align="left" balign="left">@CommandHandler → règles métier → apply(event)<br/>@EventSourcingHandler → état reconstruit</td></tr></table>>]; }
+  subgraph cluster_evt { label="Événements (Event Store Axon Server)"; style=rounded; color="#1a9d6b";
+    E [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#1a9d6b"><tr><td bgcolor="#1a9d6b"><font color="white"><b>«record» Events</b></font></td></tr>
+    <tr><td align="left" balign="left">CustomerCreatedEvent · CustomerUpdatedEvent<br/>CategoryCreatedEvent · ProductCreatedEvent<br/>ProductStockUpdatedEvent · ProductStockDecreasedEvent<br/>ProductStateChangedEvent<br/>OrderCreatedEvent · OrderStatusChangedEvent</td></tr></table>>]; }
+  subgraph cluster_q { label="Partie Query"; style=rounded; color="#0b7db3";
+    P [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#0b7db3"><tr><td bgcolor="#0b7db3"><font color="white"><b>Projections</b></font></td></tr>
+    <tr><td align="left" balign="left">CustomerProjection · InventoryProjection<br/>OrderProjection · OrderKafkaPublisher</td></tr>
+    <tr><td align="left" balign="left">@EventHandler → MySQL / Kafka<br/>@QueryHandler → DTO</td></tr></table>>];
+    Q [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#0b7db3"><tr><td bgcolor="#e5f6ff"><b>«record» Queries / DTO</b></td></tr>
+    <tr><td align="left" balign="left">GetAllCustomersQuery · GetCustomerByIdQuery<br/>GetAllCategoriesQuery · GetAllProductsQuery<br/>GetProductByIdQuery · GetAllOrdersQuery<br/>GetOrderByIdQuery · GetOrdersByCustomerQuery<br/>CustomerDTO · CategoryDTO · ProductDTO · OrderDTO</td></tr></table>>]; }
+  K [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" color="#6a3fd1"><tr><td bgcolor="#6a3fd1"><font color="white"><b>analytics-service</b></font></td></tr>
+    <tr><td align="left" balign="left">OrderEvent → KStream<br/>OrderStats (count, total,<br/>windowStart, windowEnd)</td></tr></table>>];
+  C -> A [label="CommandGateway\n(Command Bus)"];
+  A -> E [label="apply()"];
+  E -> P [label="Event Bus\n(tracking processors)"];
+  Q -> P [label="QueryGateway\n(Query Bus)", dir=both, arrowtail=none];
+  P -> K [label="topic Kafka\n« orders »", color="#6a3fd1"];
+}

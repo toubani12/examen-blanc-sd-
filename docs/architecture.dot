@@ -1,0 +1,52 @@
+digraph arch {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=12, nodesep=0.45, ranksep=0.75, bgcolor="white", pad=0.3, splines=true, compound=true, newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, color="#1f2a44", fillcolor="#eef3ff", penwidth=1.2, margin="0.18,0.08"];
+  edge  [fontname="Helvetica", fontsize=9, color="#4a5a75"];
+
+  subgraph cluster_client {
+    label="Client"; style="rounded,dashed"; color="#8a99b3";
+    user  [label="Navigateur", shape=ellipse, fillcolor="#ffffff"];
+    front [label="front-end Angular 22 (nginx :4200)\nkeycloak-js · PKCE · EventSource SSE", fillcolor="#e8f6ef", color="#1a9d6b"];
+  }
+  kc [label="Keycloak 26.8 :8180\nrealm ecom-realm\nOAuth2 / OIDC / JWT", shape=cylinder, fillcolor="#fff5e0", color="#c98a12"];
+
+  subgraph cluster_tech {
+    label="Services techniques Spring Cloud"; style="rounded,dashed"; color="#8a99b3"; fontcolor="#1f2a44";
+    gw  [label="gateway-service :8080\nSpring Cloud Gateway WebFlux\nroutes lb:// · CORS · relais JWT", fillcolor="#dfe8ff"];
+    eur [label="discovery-service :8761\nEureka Server"];
+    cfg [label="config-service :9999\nSpring Cloud Config\n(config-repo natif)"];
+  }
+
+  subgraph cluster_business {
+    label="Micro-services fonctionnels — chacun découplé en partie Command et partie Query"; style="rounded"; color="#2f6fed"; fontcolor="#2f6fed";
+    cust [label="{customer-service :8081|{Command\nCustomerAggregate|Query\nprojection JPA}}", shape=record, fillcolor="#ffffff"];
+    inv  [label="{inventory-service :8082|{Command\nCategory · Product|Query\nprojection JPA}}", shape=record, fillcolor="#ffffff"];
+    ord  [label="{order-service :8083|{Command\nOrderAggregate|Query\nprojection JPA|pont\nAxon → Kafka}}", shape=record, fillcolor="#ffffff"];
+    ana  [label="analytics-service :8084\nKafka Streams\nfenêtres de 5 s · SSE", fillcolor="#f1ebff", color="#6a3fd1"];
+  }
+
+  axon  [label="Axon Server 2026.1\n:8024 UI · :8124 gRPC\nEvent Store + Command / Query / Event Bus", shape=cylinder, fillcolor="#1f2a44", fontcolor="white"];
+  mysql [label="MySQL 8 :3307\ncustomer_db · inventory_db · order_db\n(modèles de lecture + token_entry Axon)", shape=cylinder, fillcolor="#e5f6ff", color="#0b7db3"];
+  kafka [label="Kafka 3.9 KRaft :9092\ntopics orders → orders-analytics", shape=cylinder, fillcolor="#2b2b2b", fontcolor="white"];
+
+  {rank=same; front; kc}
+  {rank=same; gw; eur; cfg}
+  {rank=same; cust; inv; ord; ana}
+  {rank=same; axon; mysql; kafka}
+
+  user -> front;
+  front -> kc [label=" login PKCE", style=dashed, color="#c98a12"];
+  front -> gw [label=" /api/** + Bearer JWT\n SSE /api/analytics/stream"];
+  gw -> cust; gw -> inv; gw -> ord; gw -> ana;
+  gw -> eur [style=dotted, arrowhead=onormal, label=" lb://", color="#8a99b3"];
+  eur -> cfg [style=invis];
+  inv -> eur [ltail=cluster_business, style=dotted, color="#8a99b3", arrowhead=onormal, label=" enregistrement\n + configuration", constraint=false];
+  cust -> axon [color="#1f2a44", penwidth=1.6];
+  inv  -> axon [color="#1f2a44", penwidth=1.6, label=" commandes · requêtes · événements"];
+  ord  -> axon [color="#1f2a44", penwidth=1.6];
+  cust -> mysql [color="#0b7db3"]; inv -> mysql [color="#0b7db3"]; ord -> mysql [color="#0b7db3"];
+  ord -> kafka [label=" OrderCreated", color="#2b2b2b"];
+  kafka -> ana [label=" KStream", color="#2b2b2b"];
+  kc -> gw [style=invis];
+  cust -> kc [ltail=cluster_business, style=dotted, color="#c98a12", label="JWKS\n(validation JWT)", constraint=false];
+}

@@ -1,0 +1,212 @@
+# Deploiement complet du systeme distribue : infrastructure + micro-services + front.
+# Prerequis : mvn -DskipTests package (jars dans */target) et npm run build dans front-end.
+#   docker compose up -d --build
+name: ecom-cqrs
+
+x-spring: &spring
+  restart: on-failure
+  networks: [ecom-net]
+
+x-spring-env: &spring-env
+  CONFIG_SERVER_URL: http://config-service:9999
+  EUREKA_URL: http://discovery-service:8761/eureka
+  AXON_SERVER: axonserver:8124
+  MYSQL_HOST: mysql
+  MYSQL_PORT: 3306
+  KAFKA_BROKERS: kafka:29092
+  JWK_SET_URI: http://keycloak:8080/realms/ecom-realm/protocol/openid-connect/certs
+
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 30
+  start_period: 30s
+
+services:
+  # ------------------------------------------------------------- infrastructure
+  mysql:
+    image: mysql:8
+    container_name: ecom-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports: ["3307:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      <<: *health
+    networks: [ecom-net]
+
+  axonserver:
+    image: axoniq/axonserver:latest
+    container_name: ecom-axonserver
+    hostname: axonserver
+    environment:
+      AXONIQ_AXONSERVER_STANDALONE: "true"
+      AXONIQ_AXONSERVER_DEVMODE_ENABLED: "true"
+    ports: ["8024:8024", "8124:8124"]
+    volumes:
+      - axon-data:/axonserver/data
+      - axon-events:/axonserver/events
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8024/actuator/health || wget -qO- http://localhost:8024/actuator/health || exit 1"]
+      <<: *health
+    networks: [ecom-net]
+
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: ecom-kafka
+    ports: ["9092:9092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNAL pour les conteneurs, EXTERNAL pour les services lances depuis l'IDE
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      <<: *health
+    networks: [ecom-net]
+
+  # cree les topics avant le demarrage des producteurs / de Kafka Streams
+  # (sinon "orders" est auto-cree avec 1 partition et la topologie Kafka Streams casse)
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: ecom-kafka-init
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic orders --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic orders-analytics --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe --topic orders
+    networks: [ecom-net]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    container_name: ecom-keycloak
+    command: start-dev --import-realm --health-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports: ["8180:8080"]
+    volumes:
+      - ./keycloak/ecom-realm-realm.json:/opt/keycloak/data/import/ecom-realm-realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      <<: *health
+    networks: [ecom-net]
+
+  # ------------------------------------------------------- services techniques
+  discovery-service:
+    <<: *spring
+    build: ./discovery-service
+    image: ecom/discovery-service:1.0
+    container_name: ecom-discovery
+    ports: ["8761:8761"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8761/actuator/health | grep -q UP"]
+      <<: *health
+
+  config-service:
+    <<: *spring
+    build: ./config-service
+    image: ecom/config-service:1.0
+    container_name: ecom-config
+    ports: ["9999:9999"]
+    environment:
+      EUREKA_URL: http://discovery-service:8761/eureka
+      CONFIG_REPO_LOCATION: file:/config-repo/
+    volumes: [./config-repo:/config-repo:ro]
+    depends_on:
+      discovery-service: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9999/actuator/health | grep -q UP"]
+      <<: *health
+
+  gateway-service:
+    <<: *spring
+    build: ./gateway-service
+    image: ecom/gateway-service:1.0
+    container_name: ecom-gateway
+    ports: ["8080:8080"]
+    environment:
+      <<: *spring-env
+    depends_on:
+      config-service: {condition: service_healthy}
+
+  # ---------------------------------------------------------- services metier
+  customer-service:
+    <<: *spring
+    build: ./customer-service
+    image: ecom/customer-service:1.0
+    container_name: ecom-customer
+    ports: ["8081:8081"]
+    environment:
+      <<: *spring-env
+    depends_on: &business-deps
+      config-service: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+      axonserver: {condition: service_healthy}
+      keycloak: {condition: service_started}
+
+  inventory-service:
+    <<: *spring
+    build: ./inventory-service
+    image: ecom/inventory-service:1.0
+    container_name: ecom-inventory
+    ports: ["8082:8082"]
+    environment:
+      <<: *spring-env
+    depends_on: *business-deps
+
+  order-service:
+    <<: *spring
+    build: ./order-service
+    image: ecom/order-service:1.0
+    container_name: ecom-order
+    ports: ["8083:8083"]
+    environment:
+      <<: *spring-env
+    depends_on:
+      config-service: {condition: service_healthy}
+      mysql: {condition: service_healthy}
+      axonserver: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+
+  analytics-service:
+    <<: *spring
+    build: ./analytics-service
+    image: ecom/analytics-service:1.0
+    container_name: ecom-analytics
+    ports: ["8084:8084"]
+    environment:
+      <<: *spring-env
+    depends_on:
+      config-service: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+
+  # ------------------------------------------------------------------- front
+  front-end:
+    build: ./front-end
+    image: ecom/front-end:1.0
+    container_name: ecom-front
+    ports: ["4200:80"]
+    depends_on: [gateway-service]
+    networks: [ecom-net]
+
+volumes:
+  mysql-data:
+  axon-data:
+  axon-events:
+
+networks:
+  ecom-net:

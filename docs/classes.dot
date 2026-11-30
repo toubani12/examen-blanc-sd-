@@ -1,0 +1,47 @@
+digraph classes {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=12, nodesep=0.5, ranksep=0.65, pad=0.3, newrank=true];
+  node  [shape=plain, fontname="Helvetica", fontsize=10];
+  edge  [fontname="Helvetica", fontsize=9, color="#4a5a75", arrowhead=none];
+
+  subgraph cluster_customer {
+    label="Customer-Service"; style="rounded"; color="#2f6fed"; fontcolor="#2f6fed";
+    Customer [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1f2a44">
+      <tr><td bgcolor="#1f2a44"><font color="white"><b>Customer</b></font></td></tr>
+      <tr><td align="left" balign="left">- id : String<br/>- name : String<br/>- address : String<br/>- email : String<br/>- phone : String</td></tr></table>>];
+  }
+
+  subgraph cluster_inventory {
+    label="Inventory-Service"; style="rounded"; color="#2f6fed"; fontcolor="#2f6fed";
+    Category [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1f2a44">
+      <tr><td bgcolor="#1f2a44"><font color="white"><b>Category</b></font></td></tr>
+      <tr><td align="left" balign="left">- id : String<br/>- name : String<br/>- description : String</td></tr></table>>];
+    Product [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1f2a44">
+      <tr><td bgcolor="#1f2a44"><font color="white"><b>Product</b></font></td></tr>
+      <tr><td align="left" balign="left">- id : String<br/>- name : String<br/>- price : BigDecimal<br/>- quantity : int<br/>- state : ProductState</td></tr></table>>];
+    ProductState [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#c98a12">
+      <tr><td bgcolor="#fff5e0"><i>«enumeration»</i><br/><b>ProductState</b></td></tr>
+      <tr><td align="left" balign="left">DISPONIBLE<br/>RUPTURE<br/>PRODUCTION<br/>ABANDON</td></tr></table>>];
+  }
+
+  subgraph cluster_order {
+    label="Order-Service"; style="rounded"; color="#2f6fed"; fontcolor="#2f6fed";
+    Order [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1f2a44">
+      <tr><td bgcolor="#1f2a44"><font color="white"><b>Order</b></font></td></tr>
+      <tr><td align="left" balign="left">- id : String<br/>- orderDate : Instant<br/>- deliveryDate : LocalDate<br/>- deliveryAddress : String<br/>- status : OrderStatus<br/>- total : BigDecimal<br/>- customerId : String</td></tr>
+      <tr><td align="left" balign="left">+ canMoveTo(OrderStatus) : boolean</td></tr></table>>];
+    OrderLine [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#1f2a44">
+      <tr><td bgcolor="#1f2a44"><font color="white"><b>OrderLine</b></font></td></tr>
+      <tr><td align="left" balign="left">- id : String<br/>- quantity : int<br/>- unitPrice : BigDecimal<br/>- discount : double (%)<br/>- productId : String</td></tr>
+      <tr><td align="left" balign="left">+ amount() : BigDecimal</td></tr></table>>];
+    OrderStatus [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="4" color="#c98a12">
+      <tr><td bgcolor="#fff5e0"><i>«enumeration»</i><br/><b>OrderStatus</b></td></tr>
+      <tr><td align="left" balign="left">CREEE<br/>ACTIVEE<br/>ABANDONNEE<br/>EN_PREPARATION<br/>EXPEDIEE<br/>LIVREE</td></tr></table>>];
+  }
+
+  Product -> Category [label="  *            1  ", arrowhead=none];
+  Product -> ProductState [style=dashed, arrowhead=vee, label=" état"];
+  Order -> OrderLine [arrowtail=diamond, dir=back, label="  1          1..*  "];
+  Order -> OrderStatus [style=dashed, arrowhead=vee, label=" statut"];
+  Order -> Customer [label=" *    1\n(customerId,\nréférence inter-services)", style=dashed, color="#2f6fed", constraint=false];
+  OrderLine -> Product [label=" *    1\n(productId,\nréférence inter-services)", style=dashed, color="#2f6fed"];
+}
