@@ -1,0 +1,10 @@
+*.iml
+.DS_Store
+.idea/
+.tp-work/
+front-end/.angular/
+front-end/dist/
+front-end/node_modules/
+logs/
+target/
+~$*
