@@ -1,0 +1,43 @@
+# Configuration commune a tous les micro-services (servie par config-service).
+# Les valeurs ${...} sont resolues cote client : en local elles prennent les valeurs par defaut,
+# dans Docker elles sont surchargees par les variables d'environnement du docker-compose.
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+axon:
+  axonserver:
+    servers: ${AXON_SERVER:localhost:8124}
+  serializer:
+    general: jackson
+    events: jackson
+    messages: jackson
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # validation des signatures avec les cles publiques du realm Keycloak
+          jwk-set-uri: ${JWK_SET_URI:http://localhost:8180/realms/ecom-realm/protocol/openid-connect/certs}
+
+mysql:
+  host: ${MYSQL_HOST:localhost}
+  port: ${MYSQL_PORT:3307}
+  options: createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,env,refresh
+  endpoint:
+    health:
+      show-details: always

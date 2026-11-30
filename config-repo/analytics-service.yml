@@ -1,0 +1,24 @@
+spring:
+  cloud:
+    function:
+      definition: ordersAnalytics
+    stream:
+      kafka:
+        streams:
+          binder:
+            brokers: ${KAFKA_BROKERS:localhost:9092}
+            functions:
+              ordersAnalytics:
+                applicationId: orders-analytics
+            configuration:
+              commit.interval.ms: 1000
+              default.key.serde: org.apache.kafka.common.serialization.Serdes$StringSerde
+      bindings:
+        ordersAnalytics-in-0:
+          destination: orders
+        ordersAnalytics-out-0:
+          destination: orders-analytics
+
+analytics:
+  window-seconds: 5
+  history-windows: 24
